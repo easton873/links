@@ -48,7 +48,7 @@ async function load() {
       n,
       time: Date.parse((r[iT] || "").trim()),
       title: (r[iTitle] || "").trim(),
-      group: (r[iG] || "").trim() || "Other",
+      group: (r[iG] || "").trim(),
       link: (r[iL] || "").trim(),
     })).filter(x => /^https?:\/\//i.test(x.link)); // http(s) links only
 
@@ -57,10 +57,19 @@ async function load() {
     items.sort((a, b) => key(a) - key(b) || a.n - b.n);
 
     // Map insertion order = order of each group's earliest entry.
+    // Entries with no group go in a "No Group" section at the bottom.
     const groups = new Map();
+    const noGroup = [];
     for (const x of items) {
+      if (!x.group) { noGroup.push(x); continue; }
       if (!groups.has(x.group)) groups.set(x.group, []);
       groups.get(x.group).push(x);
+    }
+    if (noGroup.length) {
+      // Merge with a real group literally named "No Group", and keep it last.
+      const existing = groups.get("No Group") || [];
+      groups.delete("No Group");
+      groups.set("No Group", existing.concat(noGroup));
     }
 
     out.textContent = "";
