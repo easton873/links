@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Links</title>
+</head>
+<body>
+<h1>Links</h1>
+<div id="content">Loading...</div>
+<script>
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSBEcnyvmXyH1b-Sf2yWmxr21tXQaFTrC6yaky5qCgVtyCxokrcomv1FYyZ_I6Il9xH3EgXLP_lL1Lr/pub?gid=147163538&single=true&output=csv";
+
+// Minimal CSV parser (handles quotes, escaped quotes, newlines in cells).
+function parseCsv(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim() !== ""));
+}
+
+async function load() {
+  const out = document.getElementById("content");
+  try {
+    const res = await fetch(CSV_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const rows = parseCsv(await res.text());
+    const header = rows.shift().map(h => h.trim().toLowerCase());
+    const [iT, iTitle, iG, iL] = ["timestamp", "title", "group", "link"].map(n => {
+      const i = header.indexOf(n);
+      if (i < 0) throw new Error("Missing column: " + n);
+      return i;
+    });
+
+    const items = rows.map((r, n) => ({
+      n,
+      time: Date.parse((r[iT] || "").trim()),
+      title: (r[iTitle] || "").trim(),
+      group: (r[iG] || "").trim() || "Other",
+      link: (r[iL] || "").trim(),
+    })).filter(x => /^https?:\/\//i.test(x.link)); // http(s) links only
+
+    // Oldest first; unparseable timestamps last, in sheet order.
+    const key = x => (isNaN(x.time) ? Infinity : x.time);
+    items.sort((a, b) => key(a) - key(b) || a.n - b.n);
+
+    // Map insertion order = order of each group's earliest entry.
+    const groups = new Map();
+    for (const x of items) {
+      if (!groups.has(x.group)) groups.set(x.group, []);
+      groups.get(x.group).push(x);
+    }
+
+    out.textContent = "";
+    for (const [g, list] of groups) {
+      const h = document.createElement("h2");
+      h.textContent = g;
+      const ul = document.createElement("ul");
+      for (const x of list) {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = x.link;
+        a.textContent = x.title || x.link;
+        li.appendChild(a);
+        ul.appendChild(li);
+      }
+      out.append(h, ul);
+    }
+  } catch (e) {
+    out.textContent = "Failed to load links: " + e.message;
+  }
+}
+load();
+</script>
+</body>
+</html>
